@@ -3,18 +3,33 @@ import json
 import os
 import time
 import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
 BASE = "https://servicebus2.caixa.gov.br/portaldeloterias/api/"
 MODES = {"duplasena": 6, "lotofacil": 15, "megasena": 6, "quina": 5, "timemania": 7}
-HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", "Accept": "application/json, text/plain, */*", "Accept-Language": "pt-BR,pt;q=0.9", "Referer": "https://loterias.caixa.gov.br/"}
 
 def fetch(mode, number=None):
-    url = BASE + mode + ("/" + str(number) if number is not None else "")
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=30) as response:
-        return json.load(response)
+    suffix = mode + ("/" + str(number) if number is not None else "")
+    urls = [
+        BASE + suffix,
+        "https://servicebus.caixa.gov.br/portaldeloterias/api/" + suffix,
+    ]
+    errors = []
+    for url in urls:
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(url, headers=HEADERS)
+                with urllib.request.urlopen(req, timeout=25) as response:
+                    return json.load(response)
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError) as exc:
+                errors.append(str(exc))
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 404):
+                    break
+                time.sleep(1 + attempt * 2)
+    raise RuntimeError("Fontes da Caixa indisponíveis para " + mode + ": " + "; ".join(errors[-3:]))
 
 def valid(row, count):
     return (isinstance(row, dict) and isinstance(row.get("numero"), int)
@@ -65,6 +80,8 @@ def main():
         except Exception as exc:
             failures.append(mode)
             print("Erro em", mode, str(exc))
+    if failures:
+        print("Modalidades sem atualização:", ", ".join(failures), flush=True)
     if len(failures) == len(MODES):
         raise RuntimeError("Nenhuma modalidade atualizada")
 
