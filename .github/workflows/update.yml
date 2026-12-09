@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/update.yml'
       - 'update_results.py'
+      - 'data/*.json'
   schedule:
     # 06:20 e 12:20 no horario de Brasilia (UTC-3)
     - cron: '20 9,15 * * *'
