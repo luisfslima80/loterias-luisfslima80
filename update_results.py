@@ -29,7 +29,19 @@ def fetch(mode, number=None):
                 if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 404):
                     break
                 time.sleep(1 + attempt * 2)
-    raise RuntimeError("Fontes da Caixa indisponíveis para " + mode + ": " + "; ".join(errors[-3:]))
+    # Espelho público com o mesmo formato JSON da CAIXA; não inventar resultados.
+    mirror = "https://raw.githubusercontent.com/maickon/free-apiloterias/master/database/" + mode + "/" + ("_ultimo" if number is None else str(number)) + ".json"
+    try:
+        req = urllib.request.Request(mirror, headers={"User-Agent": "loterias-results-updater/1.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=25) as response:
+            data = json.load(response)
+        if not isinstance(data, dict) or not isinstance(data.get("numero"), int):
+            raise ValueError("Formato inválido no espelho")
+        print("Aviso:", mode, "obtido do espelho GitHub; concurso", data["numero"], flush=True)
+        return data
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError) as exc:
+        errors.append("espelho GitHub: " + str(exc))
+    raise RuntimeError("Fontes indisponíveis para " + mode + ": " + "; ".join(errors[-3:]))
 
 def valid(row, count):
     return (isinstance(row, dict) and isinstance(row.get("numero"), int)
@@ -48,6 +60,8 @@ def run_mode(mode, count):
     latest = fetch(mode)
     if not valid(latest, count):
         raise RuntimeError("Resposta inesperada para " + mode)
+    if by_number and latest["numero"] < max(by_number):
+        print("Aviso:", mode, "espelho atrasado; mantendo concurso mais novo", max(by_number), flush=True)
     by_number[latest["numero"]] = latest
     print(mode, "último concurso:", latest["numero"], flush=True)
     backfilled = 0
@@ -64,7 +78,7 @@ def run_mode(mode, count):
         if backfilled >= 35:
             break
         time.sleep(0.1)
-    selected = [by_number[n] for n in sorted(by_number, reverse=True) if n <= latest["numero"]][:1000]
+    selected = [by_number[n] for n in sorted(by_number, reverse=True) ][:1000]
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"updated_at": datetime.now(timezone.utc).isoformat(),
